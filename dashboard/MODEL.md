@@ -87,10 +87,12 @@ Each factor is bounded, so no single input can own the board:
 - **Growth** is the protocol's own 7-day TVL change, held inside `[growth_floor,
   growth_cap]` = `[-60%, 120%]` so one volatile week cannot decide a ranking; a protocol that
   records no change scores at the peer median, which is neutral by construction.
-- **Tenure** rewards a long run without a token. A protocol listed today takes the full 0.40
-  bonus on top of the 0.60 floor; one that is older than the peer median has the floor alone.
-  Tenure is the reason a quiet four-year-old protocol can outrank a two-month-old one with the
-  same TVL, which is the whole point of a launch radar.
+- **Tenure** is measured against the peer median age and it is a freshness tilt: a protocol
+  listed this week takes the full 1.00×, one at or past the median takes the 0.60 floor. The
+  floor keeps every old protocol on the board; a fresher peer of the same TVL ranks ahead of it,
+  because the snapshot has only just started counting the newer one. The multiplier is
+  `0.60 + 0.40 × clamp(1 − age / peer median age, 0, 1)`, and an unreported listing date is
+  charged as 365 days rather than as new.
 - **Category** tilts towards the categories whose peers are growing faster than the snapshot
   does, and only when there are enough peers to mean something; otherwise the category term is
   exactly 1.00. It is read from the snapshot, never from a hand-kept list of favoured sectors.
