@@ -124,6 +124,7 @@ export interface RadarRow {
   category_multiplier?: number;
   chain_multiplier?: number;
   watchlist_multiplier?: number;
+  farm_steps: string[];
 }
 
 // A live-token protocol, shown at the market's own valuation and never ranked.
@@ -152,6 +153,7 @@ export interface RadarData {
   comparable_count?: number;
   rows: RadarRow[];
   live: LiveRow[];
+  notes: string[];
 }
 
 // The headline counts the dashboard prints above the board.
@@ -234,6 +236,10 @@ function median(values: number[], fallback: number): number {
 }
 
 // A multiplier kept to four places for display.
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
 function round4(value: number): number {
   return Math.round(value * 1e4) / 1e4;
 }
@@ -549,7 +555,19 @@ export function radarRow(row: BoardRow): RadarRow {
     category_multiplier: row.model.category_multiplier,
     chain_multiplier: row.model.chain_multiplier,
     watchlist_multiplier: row.model.watchlist_multiplier,
+    farm_steps: row.farm_steps,
   };
+}
+
+// The method panel's notes: the model stated in the snapshot's own figures, never a name.
+function modelNotes(model: ModelConstants, context: ScoreContext): string[] {
+  return [
+    `Implied value = TVL × ${round2(context.comparable_multiple)}× (the median mcap/TVL of ${context.comparable_count} protocols whose token already trades) × growth × tenure × category × chains × watchlist.`,
+    `Growth is the protocol's 7-day TVL change, held between ${model.growth_floor}% and ${model.growth_cap}% so one week cannot own the board; a protocol with no change recorded scores at neutral.`,
+    `Tenure rewards a long run without a token: the multiplier climbs from ${model.maturity_floor}× at ${model.unknown_age_days} days or less to ${round2(model.maturity_floor + model.maturity_range)}× at ${model.maturity_days} days and beyond.`,
+    `Category and chain come from the median growth of the snapshot's own peers, never a hand-kept list, and a protocol on the watchlist floor keeps its ${round2(model.watchlist_weight)}×.`,
+    `Every figure comes from the sealed snapshot and no protocol name is special-cased; protocols whose token already trades sit in the Live tab and are never scored.`,
+  ];
 }
 
 // Everything the dashboard renders, from one snapshot and one set of constants.
@@ -572,6 +590,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     comparable_count: context.comparable_count,
     rows: board.map(radarRow),
     live,
+    notes: modelNotes(model, context),
   };
   return { board, radar };
 }
@@ -637,7 +656,7 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
   for (const row of board) {
     const steps = row.farm_steps;
     if (steps.length < 3 || steps.length > 12) return `${row.slug} has ${steps.length} farm steps`;
-    for (const step of steps) if (step.length < 20 || step.length > 600) return `${row.slug} has a farm step of ${s.length} characters`;
+    for (const step of steps) if (step.length < 20 || step.length > 600) return `${row.slug} has a farm step of ${step.length} characters`;
     if (!Number.isSafeInteger(row.implied_value_usd) || row.implied_value_usd <= 0 || row.implied_value_usd > MODEL.max_implied_usd) return `${row.slug} has implied value ${row.implied_value_usd}`;
   }
   return null;

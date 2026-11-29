@@ -52,17 +52,8 @@ if (issue !== null) {
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
-const dataText = dataScript(radar).replace(/^window\.RADAR=/, '').replace(/;\n$/, '');
+/** The page loads data.js from beside it, one script, so the dashboard needs no fetch. */
 writeFileSync(join(out, 'data.js'), dataScript(radar));
-
-/** The browser's transport drops large responses, so the page reads small base64 chunks. */
-const encoded = Buffer.from(dataText, 'utf8').toString('base64');
-const chunkSize = 2400;
-let chunkCount = 0;
-for (let at = 0; at < encoded.length; at += chunkSize) {
-  writeFileSync(join(out, `d${chunkCount}.js`), `window.__D=(window.__D||[]).concat(["${encoded.slice(at, at + chunkSize)}"]);\n`);
-  chunkCount++;
-}
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */
 function copyFiles(from: string, to: string): string[] {
@@ -79,7 +70,7 @@ function copyFiles(from: string, to: string): string[] {
   return copied;
 }
 
-copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
+const page = copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 if (shots.length < 3) {
   process.stderr.write(`token radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the board, a detail view and a filtered view\n`);
@@ -97,5 +88,5 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
-    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
+    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${page.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );

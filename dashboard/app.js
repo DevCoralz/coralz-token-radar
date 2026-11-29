@@ -4,7 +4,7 @@
   // The host page injects the board data before this script runs.
   var d = window.RADAR;
   var app = document.getElementById('app');
-  var s = { q: '', c: 'all', k: 'rank', p: null };
+  var s = { q: '', c: 'all', k: 'rank', p: null, tab: 'pre-token' };
 
   // Money is shortened so figures stay scannable in table cells.
   function m(n) {
@@ -26,9 +26,13 @@
       else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
       else el.setAttribute(k, v);
     });
-    [].slice.call(arguments, 2).forEach(function (ch) {
-      if (ch) el.appendChild(ch.nodeType ? ch : document.createTextNode(String(ch)));
-    });
+    // Children may be nodes, strings or arrays of either, so lists render as elements, not one string.
+    function add(ch) {
+      if (!ch) return;
+      if (Array.isArray(ch)) { ch.forEach(add); return; }
+      el.appendChild(ch.nodeType ? ch : document.createTextNode(String(ch)));
+    }
+    [].slice.call(arguments, 2).forEach(add);
     return el;
   }
 
@@ -72,6 +76,19 @@
     }));
   }
 
+  // The two tabs keep the pre-token board apart from the protocols whose token already trades.
+  function tabs() {
+    function tab(key, label, count) {
+      return e('button', { type: 'button', 'aria-pressed': String(s.tab === key), text: label + ' ' + count, onclick: function () {
+        if (s.tab === key) return;
+        s.tab = key;
+        s.p = null;
+        render();
+      } });
+    }
+    return e('div', { class: 'tabs' }, tab('pre-token', 'Pre-token', d.rows.length), tab('live', 'Live', d.live.length));
+  }
+
   // Search, category and sort controls write directly to the state.
   function controls() {
     var cats = Array.from(new Set(d.rows.map(function (r) { return r.category || 'Other'; }))).sort();
@@ -81,14 +98,15 @@
     c.addEventListener('change', function () { s.c = c.value; render(); });
     var k = e('select', { 'aria-label': 'Sort' }, ['rank', 'tvl_usd', 'change_7d', 'implied_value_usd'].map(function (n) { return e('option', { value: n, text: n.replace(/_/g, ' ') }); }));
     k.addEventListener('change', function () { s.k = k.value; render(); });
-    return e('div', { class: 'controls' }, e('div', { class: 'field' }, e('label', { text: 'SEARCH' }), q), e('div', { class: 'field' }, e('label', { text: 'CATEGORY' }), c), e('div', { class: 'field' }, e('label', { text: 'SORT' }), k), e('span', { class: 'count', text: rows().length + ' ROWS' }));
+    return e('div', { class: 'controls' }, tabs(), e('div', { class: 'field' }, e('label', { text: 'SEARCH' }), q), e('div', { class: 'field' }, e('label', { text: 'CATEGORY' }), c), e('div', { class: 'field' }, e('label', { text: 'SORT' }), k), e('span', { class: 'count', text: (s.tab === 'live' ? d.live.length : rows().length) + ' ROWS' }));
   }
 
   // Each row shows the model inputs beside the value it implies.
   function table() {
+    if (s.tab === 'live') return liveTable();
     var body = e('tbody');
     rows().forEach(function (r) {
-      body.appendChild(e('tr', { onclick: function () { detail(r.slug); } },
+      body.appendChild(e('tr', { onclick: function () { openDetail(r.slug); } },
         e('td', { class: 'num', text: String(r.rank) }),
         e('td', null, e('div', { class: 'name' }, e('b', { text: r.name }), e('span', { class: 'sub', text: (r.category || 'Other') + ' · ' + (r.chains || []).slice(0, 2).join(', ') }))),
         e('td', { class: 'num', text: m(r.tvl_usd) }),
@@ -99,6 +117,29 @@
     return e('div', { class: 'panel' }, e('div', { class: 'table-wrap' }, e('table', null,
       e('caption', { text: 'Ranked pre-token protocols. Select a row for the model and farm plan.' }),
       e('thead', null, e('tr', null, e('th', { text: '#' }), e('th', { text: 'PROTOCOL' }), e('th', { text: 'TVL' }), e('th', { text: '7D' }), e('th', { text: 'IMPLIED' }), e('th', { text: 'TOKEN' }))),
+      body)));
+  }
+
+  // The Live tab keeps the protocols whose token already trades out of the ranking.
+  function liveTable() {
+    var q = s.q.trim().toLowerCase();
+    var listed = d.live.filter(function (r) {
+      if (s.c !== 'all' && (r.category || 'Other') !== s.c) return false;
+      return !q || [r.name, r.slug, r.category, (r.chains || []).join(' ')].join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+    var body = e('tbody');
+    listed.forEach(function (r, index) {
+      body.appendChild(e('tr', null,
+        e('td', { class: 'num', text: String(index + 1) }),
+        e('td', null, e('div', { class: 'name' }, e('b', { text: r.name }), e('span', { class: 'sub', text: (r.category || 'Other') + ' · ' + (r.chains || []).slice(0, 2).join(', ') }))),
+        e('td', { class: 'num', text: m(r.tvl_usd) }),
+        e('td', { class: 'num', text: r.mcap_usd === null ? 'n/a' : m(r.mcap_usd) }),
+        e('td', { class: 'num ' + ((r.change_7d || 0) >= 0 ? 'pos' : 'neg'), text: r.change_7d === null ? 'n/a' : (r.change_7d > 0 ? '+' : '') + r.change_7d.toFixed(1) + '%' }),
+        e('td', { class: 'withheld', text: 'TRADES' })));
+    });
+    return e('div', { class: 'panel' }, e('div', { class: 'table-wrap' }, e('table', null,
+      e('caption', { text: 'Protocols whose token already trades, by market cap. They are listed apart and never scored.' }),
+      e('thead', null, e('tr', null, e('th', { text: '#' }), e('th', { text: 'PROTOCOL' }), e('th', { text: 'TVL' }), e('th', { text: 'MCAP' }), e('th', { text: '7D' }), e('th', { text: 'TOKEN' }))),
       body)));
   }
 
@@ -114,12 +155,15 @@
     if (!r) return;
     s.p = slug;
     dialog.textContent = '';
-    dialog.appendChild(e('div', { class: 'detail-head' }, e('div', null, e('span', { class: 'sub', text: 'RANK ' + r.rank }), e('h2', { text: r.name })), e('button', { class: 'close', text: 'Close', onclick: function () { dialog.close(); } })));
+    dialog.appendChild(e('div', { class: 'detail-head' }, e('div', null, e('span', { class: 'sub', text: 'RANK ' + r.rank }), e('h2', { text: r.name })), e('button', { class: 'close', text: 'Close', onclick: function () { s.p = null; dialog.close(); } })));
     dialog.appendChild(e('section', { class: 'section' }, e('h3', { text: 'MODEL INPUTS' }), e('div', { class: 'eq' },
       e('div', null, e('span', { text: 'TVL' }), e('b', { text: m(r.tvl_usd) })),
-      e('div', null, e('span', { text: '7D change' }), e('b', { text: String(r.change_7d) + '%' })),
+      e('div', null, e('span', { text: '7D change' }), e('b', { text: r.change_7d === null ? 'n/a' : (r.change_7d > 0 ? '+' : '') + r.change_7d.toFixed(2) + '%' })),
+      e('div', null, e('span', { text: 'Growth multiplier' }), e('b', { text: r.growth_multiplier.toFixed(2) + '×' })),
+      e('div', null, e('span', { text: 'Tenure multiplier' }), e('b', { text: r.maturity_multiplier.toFixed(2) + '×' })),
+      e('div', null, e('span', { text: 'Days listed, no token' }), e('b', { text: r.age_days === null ? 'unreported' : String(r.age_days) })),
       e('div', null, e('span', { text: 'Implied value' }), e('b', { class: 'value', text: m(r.implied_value_usd) })))));
-    dialog.appendChild(e('section', { class: 'section' }, e('h3', { text: 'FARM PLAN' }), e('ol', { class: 'steps' }, (d.farms && d.farms[slug] || []).map(function (step) { return e('li', { text: step }); }))));
+    dialog.appendChild(e('section', { class: 'section' }, e('h3', { text: 'FARM PLAN' }), e('ol', { class: 'steps' }, (r.farm_steps || []).map(function (step) { return e('li', { text: step }); }))));
     if (!dialog.open) dialog.showModal();
   }
 
